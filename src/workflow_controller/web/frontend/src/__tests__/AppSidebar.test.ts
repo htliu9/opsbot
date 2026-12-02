@@ -155,48 +155,17 @@ describe('AppSidebar 顶部添加项目入口', () => {
   })
 })
 
-describe('AppSidebar 新建会话供应商引导', () => {
-  it('未配置模型供应商时，点击＋提示并直达设置，不打开新建会话', async () => {
+describe('AppSidebar 新建会话供应商门控', () => {
+  it('未配置模型供应商时，＋按钮禁用', async () => {
     mockConfig.value = { recent_dirs: ['/proj'] }
     mockAuthReady.value = false
-    const openNewSession = vi.fn()
-    window.addEventListener('workflow-controller:open-new-session', openNewSession)
     const wrapper = await mountSidebar()
     try {
       const button = wrapper.find('.project-new-session')
       expect(button.exists()).toBe(true)
-      // 未配置供应商不再是死按钮：可点击
-      expect(button.attributes('disabled')).toBeUndefined()
-      await button.trigger('click')
-      await flushPromises()
-      expect(toastWarningMock).toHaveBeenCalledWith('请先在设置中配置模型供应商')
-      expect(settingsOpenMock).toHaveBeenCalledWith('模型供应商')
-      expect(openNewSession).not.toHaveBeenCalled()
-      // 引导短路：不持久化 project_dir（不发起 PUT /api/v1/config）
-      expect(globalThis.fetch).not.toHaveBeenCalled()
+      expect(button.attributes('disabled')).toBeDefined()
     } finally {
       wrapper.unmount()
-      window.removeEventListener('workflow-controller:open-new-session', openNewSession)
-    }
-  })
-
-  it('authChecking 期间（状态未知）放行打开新建会话', async () => {
-    mockConfig.value = { recent_dirs: ['/proj'] }
-    mockAuthReady.value = false
-    mockAuthChecking.value = true
-    const openNewSession = vi.fn()
-    window.addEventListener('workflow-controller:open-new-session', openNewSession)
-    const wrapper = await mountSidebar()
-    try {
-      const button = wrapper.find('.project-new-session')
-      await button.trigger('click')
-      await flushPromises()
-      expect(openNewSession).toHaveBeenCalledTimes(1)
-      expect(settingsOpenMock).not.toHaveBeenCalled()
-      expect(toastWarningMock).not.toHaveBeenCalled()
-    } finally {
-      wrapper.unmount()
-      window.removeEventListener('workflow-controller:open-new-session', openNewSession)
     }
   })
 
@@ -208,6 +177,7 @@ describe('AppSidebar 新建会话供应商引导', () => {
     const wrapper = await mountSidebar()
     try {
       const button = wrapper.find('.project-new-session')
+      expect(button.attributes('disabled')).toBeUndefined()
       await button.trigger('click')
       await flushPromises()
       expect(openNewSession).toHaveBeenCalledTimes(1)

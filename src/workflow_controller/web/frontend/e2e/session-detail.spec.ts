@@ -382,3 +382,37 @@ test('terminal stop reason and session error are visible in the detail header', 
   await expect(page.locator('.session-detail-shell').getByText(error, { exact: true }))
     .toBeVisible()
 })
+
+test('reviewer node stays visible in the topology across all session lifecycle phases', async ({ page }) => {
+  // SD-19 reviewer 常驻拓扑：从会话启动（idle 无事件）到运行中（reviewer 起跑）
+  // 到会话结束（let_exit → completed），reviewer 节点始终可见。矩阵层 shim 不发
+  // log_auto hook 事件，reviewer 的状态迁移形态只能 mock 回放。
+  const sid = 'e2e-sd-reviewer-visible'
+
+  // ① 启动态：无事件、会话 running，reviewer 已在拓扑中（idle 常驻）
+  await mockSessionPage(page, sessionPayload({ id: sid, name: 'SD reviewer lifecycle', state: 'running' }), {
+    config: { reviewer: { enabled: true, timeout_seconds: 60, mode: 'auto' } },
+    events: [],
+  })
+
+  const reviewerTitle = page.locator('.topo [data-agent-id="reviewer"] .topo-node-title')
+  await expect(reviewerTitle).toHaveAttribute('title', 'Reviewer (idle)')
+
+  // ② 运行中：reviewer 收到 stop_hook_llm 决策事件（block）→ 状态转 running
+  await page.route('**/api/v1/events?*', (route) => route.fulfill({ json: { events: [
+    ev(sid, 'log_auto', { hook: 'stop_hook_llm', decision: 'block' }, '2026-11-05T10:00:02Z'),
+  ] } }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(reviewerTitle).toHaveAttribute('title', 'Reviewer (running)')
+
+  // ③ 会话结束：let_exit 决策 → reviewer 转 completed；session 离开 running
+  // 后 only running 被归档回 idle，completed 保留
+  await page.route(`**/api/v1/sessions/${sid}`, (route) =>
+    route.fulfill({ json: sessionPayload({ id: sid, state: 'idle', stop_reason: 'reviewer_complete' }) }))
+  await page.route('**/api/v1/events?*', (route) => route.fulfill({ json: { events: [
+    ev(sid, 'log_auto', { hook: 'stop_hook_llm', decision: 'block' }, '2026-11-05T10:00:02Z'),
+    ev(sid, 'log_auto', { hook: 'stop_hook_llm', decision: 'let_exit' }, '2026-11-05T10:00:10Z'),
+  ] } }))
+  await page.reload({ waitUntil: 'domcontentloaded' })
+  await expect(reviewerTitle).toHaveAttribute('title', 'Reviewer (completed)')
+})
